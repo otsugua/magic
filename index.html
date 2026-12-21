@@ -324,8 +324,12 @@ $('stats').textContent=`${total} cartas · ${CARDS.length} versões · ${foils} 
 const FACE={};for(const c of CARDS){FACE[c.k]=[c.id,'front'];if(c.kb!=null)FACE[c.kb]=[c.id,'back']}
 const IMG=(f,sz)=>{const x=FACE[f];return x?`https://cards.scryfall.io/${sz}/${x[1]}/${x[0][0]}/${x[0][1]}/${x[0]}.jpg`:''};
 function thumb(im,f){if(im.src)return;im.onload=()=>im.classList.add('ok');im.src=IMG(f,'normal')}
+const HD=f=>`l/${f}.webp`;
+const decoded=b=>b.decode?b.decode():new Promise((ok,no)=>{b.onload=ok;b.onerror=no});
 function big(im,f){if(!im.src)thumb(im,f);
- const b=new Image();b.decoding='async';b.src=IMG(f,'large');(b.decode?b.decode():new Promise((ok,no)=>{b.onload=ok;b.onerror=no})).then(()=>{im.src=b.src;im.classList.add('ok')},()=>{})}
+ const show=b=>{im.src=b.src;im.classList.add('ok')};
+ const b=new Image();b.decoding='async';b.src=HD(f);
+ decoded(b).then(()=>show(b),()=>{const c=new Image();c.decoding='async';c.src=IMG(f,'large');decoded(c).then(()=>show(c),()=>{})})}
 const watch=fn=>new IntersectionObserver((es,ob)=>{for(const e of es)if(e.isIntersecting){ob.unobserve(e.target);fn(e.target)}},{rootMargin:'1000px 0px'});
 const gridIO=watch(im=>thumb(im,+im.dataset.f));
 const sceneIO=watch(im=>{const n=+im.dataset.c,w=Math.min(innerWidth-32,n*260)/n*(devicePixelRatio||1);w>520?big(im,+im.dataset.f):thumb(im,+im.dataset.f)});
@@ -497,7 +501,7 @@ function clearZone(){const b=$('bar').getBoundingClientRect(),t=document.querySe
  return [Math.max(b.bottom,document.querySelector('.statusbar').offsetHeight)+6,(t.height?t.top:innerHeight)-6]}
 const TC=[...document.querySelectorAll('meta[name=theme-color]')],TC0=TC.map(m=>m.content);
 const barDark=on=>TC.forEach((m,i)=>m.content=on?'#0b0a0d':TC0[i]);
-function openViewer(l,i,from,org){endFlight();closing=false;const my=++seq;barDark(true);
+function openViewer(l,i,from,org){gyroOn();endFlight();closing=false;const my=++seq;barDark(true);
  const src=from&&from.querySelector('img'),a=src&&src.classList.contains('ok')&&!RM.matches&&V.animate?still(from):null;
  list=l;idx=i;origin=org;opener=from;T.innerHTML=l.map(slide).join('');V.hidden=false;V.style.visibility='';V.classList.remove('drag');V.style.removeProperty('--bgo');html.classList.add('lock');
  T.scrollLeft=i*T.clientWidth;load();lastInput=performance.now()+300;swayStart();
@@ -505,7 +509,7 @@ function openViewer(l,i,from,org){endFlight();closing=false;const my=++seq;barDa
  if(!a||!a.width||!b.width){$('vclose').focus({preventScroll:true});return}
  V.style.visibility='hidden';
  const g=ghost([src.currentSrc||src.src],b.width,b.height,l[i].f,null,a);
- const hi=new Image();hi.src=IMG(l[i].k,'large');(hi.decode?hi.decode():Promise.reject()).then(()=>{if(g.isConnected)g.querySelector('img').src=hi.src},()=>{});
+ const hi=new Image();hi.src=HD(l[i].k);(hi.decode?hi.decode():Promise.reject()).then(()=>{if(g.isConnected)g.querySelector('img').src=hi.src},()=>{});
  ready([...g.querySelectorAll('img')]).then(()=>{
   if(my!==seq){g.remove();return}
   V.style.visibility='';const f=flight={ghost:g,hidden:[from,tl],anims:[]};for(const el of f.hidden)el.style.visibility='hidden';
@@ -535,7 +539,21 @@ function closeViewer(){if(V.hidden||closing)return;const my=++seq;barDark(false)
   f.anims.push(BG.animate([{opacity:getComputedStyle(BG).opacity},{opacity:0}],{duration:340,easing:'ease-out',fill:'forwards'}));
   for(const el of [...V.querySelectorAll('.vtop,.side'),s.querySelector('.info')])f.anims.push(el.animate([{opacity:getComputedStyle(el).opacity},{opacity:0}],{duration:160,fill:'forwards'}));
   f.anims[0].finished.then(()=>{if(flight===f)done()},()=>{})})}
-/* oscilação automática na vista grande, em ecrãs táteis */
+/* vista grande em ecrãs táteis: a carta inclina-se com o aparelho (giroscópio);
+   sem autorização ou sem sensor, oscila sozinha */
+const DOE=window.DeviceOrientationEvent,GRAUS=18;let gyro=null,gyroAsk=null;
+function onOri(e){if(V.hidden||e.beta==null||e.gamma==null){gyro=null;return}
+ const a=((screen.orientation&&screen.orientation.angle)??window.orientation??0)%360;let x,y;
+ switch((a+360)%360){case 90:x=e.beta;y=-e.gamma;break;case 180:x=-e.gamma;y=-e.beta;break;case 270:x=-e.beta;y=e.gamma;break;default:x=e.gamma;y=e.beta}
+ const now=performance.now();
+ if(!gyro||now-gyro.t>800||Math.abs(x-gyro.rx)>40||Math.abs(y-gyro.ry)>40){gyro={x,y,rx:x,ry:y,bx:x,by:y,t:now};return}
+ const dt=Math.min(200,now-gyro.t);gyro.rx=x;gyro.ry=y;
+ gyro.x+=(x-gyro.x)*.35;gyro.y+=(y-gyro.y)*.35;
+ const k=Math.min(1,dt/2500);gyro.bx+=(x-gyro.bx)*k;gyro.by+=(y-gyro.by)*k;gyro.t=now}
+function gyroOn(){if(gyroAsk||!SWAY.matches||RM.matches||!DOE)return;
+ if(typeof DOE.requestPermission==='function'){gyroAsk='pedido';
+  DOE.requestPermission().then(r=>{gyroAsk=r;if(r==='granted')addEventListener('deviceorientation',onOri)},()=>{gyroAsk=null})}
+ else{gyroAsk='granted';addEventListener('deviceorientation',onOri)}}
 const SWAY=matchMedia('(hover: none)');let swayEl=null,swayT0=0,swayRAF=0,touching=false,lastInput=0;
 function swayStop(){if(swayEl){untilt(swayEl);swayEl.style.removeProperty('--ga');swayEl=null}}
 function swayStart(){if(!swayRAF&&SWAY.matches&&!RM.matches)swayRAF=requestAnimationFrame(swayTick)}
@@ -545,7 +563,8 @@ function swayTick(now){
  const tl=T.children[idx]&&T.children[idx].querySelector('.tilt');
  const ok=tl&&!flight&&!closing&&!touching&&!document.hidden&&!V.classList.contains('drag')&&now-lastInput>900&&!tl.classList.contains('tilting');
  if(!ok||tl!==swayEl){swayStop();if(!ok)return;swayEl=tl;swayT0=now;tl.classList.add('sway')}
- const t=(now-swayT0)/1000,r=Math.min(1,t/1.8),e=r*r*(3-2*r),x=Math.sin(t*.9)*.5*e,y=Math.sin(t*.63+1.2)*.5*e,st=tl.style;
+ const t=(now-swayT0)/1000,r=Math.min(1,t/1.8),e=r*r*(3-2*r),st=tl.style,g=gyro&&now-gyro.t<500,cl=v=>Math.max(-1,Math.min(1,v));
+ const x=(g?cl((gyro.x-gyro.bx)/GRAUS):Math.sin(t*.9))*.5*e,y=(g?cl((gyro.y-gyro.by)/GRAUS):Math.sin(t*.63+1.2))*.5*e;
  st.transform=`perspective(${tl._p||(tl._p=Math.round(tl.offsetWidth*3.2))}px) rotateX(${(-y*12).toFixed(2)}deg) rotateY(${(x*14).toFixed(2)}deg)`;
  st.setProperty('--gx',(50+x*90).toFixed(1)+'%');st.setProperty('--gy',(50+y*90).toFixed(1)+'%');
  st.setProperty('--hx',(50+x*100).toFixed(1)+'%');st.setProperty('--hy',(50+y*100).toFixed(1)+'%');st.setProperty('--ga',(.42*e).toFixed(3))}
